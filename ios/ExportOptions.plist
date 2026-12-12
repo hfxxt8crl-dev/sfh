@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <!-- method: ad-hoc | enterprise | app-store | development. Pick the one that matches your provisioning profile. -->
-  <key>method</key><string>ad-hoc</string>
-  <key>compileBitcode</key><false/>
-  <key>stripSwiftSymbols</key><true/>
-  <key>signingStyle</key><string>manual</string>
-</dict></plist>
