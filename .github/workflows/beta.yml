@@ -5,6 +5,9 @@ on:
     branches: [ "main" ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Build Beta
@@ -18,8 +21,35 @@ jobs:
           submodules: recursive
 
       - name: Build
+        shell: bash
         run: |
-          make
+          {
+            xcodebuild -version
+            xcodebuild -list -project NIKASIGN.xcodeproj
+            make
+          } 2>&1 | tee build.log
+
+      - name: Show build errors
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "## Build failed"
+            echo
+            echo "Errors from the build log:"
+            echo
+            echo '```'
+            grep -E "error:|\*\*\* \[|failed with a nonzero" build.log | head -n 80 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: warn
 
       - name: Update Beta Release
         env:
@@ -54,6 +84,11 @@ jobs:
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
         run: |
+          if [ -z "$DISCORD_WEBHOOK" ]; then
+            echo "DISCORD_WEBHOOK secret is not set, skipping the Discord notification."
+            exit 0
+          fi
+
           COMMIT_MSG=$(git log -1 --pretty=%B)
           
           REPO="${{ github.repository }}"
