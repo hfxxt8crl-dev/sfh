@@ -1,8 +1,9 @@
-name: Beta Build
+
+name: NIKA SIGN - Beta Build
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   workflow_dispatch:
 
 permissions:
@@ -10,8 +11,8 @@ permissions:
 
 jobs:
   build:
-    name: Build Beta
-    runs-on: macos-15
+    name: Build NIKA SIGN Beta
+    runs-on: macos-26
 
     steps:
       - name: Checkout Code
@@ -20,93 +21,365 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
-      - name: Build
+      - name: Prepare CI Reports
+        run: |
+          mkdir -p ci-logs ci-report
+
+      - name: Environment Information
+        id: env
+        continue-on-error: true
         shell: bash
         run: |
+          set -o pipefail
           {
+            echo "===== DATE ====="
+            date -u
+            echo "===== COMMIT ====="
+            echo "$GITHUB_SHA"
+            echo "===== XCODE ====="
+            xcodebuild -version
+            echo "===== SWIFT ====="
+            swift --version
+            echo "===== CLANG ====="
+            clang --version
+            echo "===== MAKE ====="
+            make --version
+            echo "===== SYSTEM ====="
+            uname -a
+          } 2>&1 | tee ci-logs/00-environment.log
+
+      - name: Inspect Xcode Project
+        id: inspect
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            echo "===== PROJECT STRUCTURE ====="
+            ls -la
+            echo "===== XCODE PROJECT ====="
+            xcodebuild -list -project NIKASIGN.xcodeproj
+            echo "===== PACKAGES DIRECTORY ====="
+            ls -la packages || true
+            echo "===== MAKEFILE ====="
+            ls -la Makefile makefile GNUmakefile 2>/dev/null || true
+          } 2>&1 | tee ci-logs/10-inspect.log
+
+      - name: Build NIKA SIGN
+        id: build
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+
+          {
+            echo "===== BUILD START ====="
+            echo "Commit: $GITHUB_SHA"
+            echo
+
             xcodebuild -version
             xcodebuild -list -project NIKASIGN.xcodeproj
+
+            echo
+            echo "===== MAKE BUILD ====="
             make
-          } 2>&1 | tee build.log
 
-      - name: Show build errors
-        if: failure()
-        shell: bash
-        run: |
-          {
-            echo "## Build failed"
             echo
-            echo "Errors from the build log:"
-            echo
-            echo '```'
-            grep -E "error:|\*\*\* \[|failed with a nonzero" build.log | head -n 80 || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+            echo "===== VERIFY IPA ====="
+            test -f packages/NIKASIGN.ipa || {
+              echo "error: packages/NIKASIGN.ipa was not generated"
+              exit 1
+            }
 
-      - name: Upload build log
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: build.log
-          if-no-files-found: warn
+            ls -lh packages/NIKASIGN.ipa
+
+            echo
+            echo "===== BUILD SUCCESS ====="
+          } 2>&1 | tee ci-logs/20-build.log
+
+      # -------------------------------
+      # BETA RELEASE
+      # -------------------------------
 
       - name: Update Beta Release
+        id: release
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          LATEST_OFFICIAL_TAG=$(git describe --tags --match "v*" --abbrev=0 2>/dev/null || echo "")
-          COMMIT_MSG=$(git log -1 --pretty=%B)
-          echo "## Commit: \`$COMMIT_MSG\` (${{ github.sha }})" >> release_notes.md
-          echo "### New in this build (Compared to $LATEST_OFFICIAL_TAG):" >> release_notes.md
-            
-          CHANGES=$(git log --pretty=format:"* %s (%h)" ${LATEST_OFFICIAL_TAG}..HEAD)
-            
-          if [ -z "$CHANGES" ]; then
-            echo "* No code changes since $LATEST_OFFICIAL_TAG" >> release_notes.md
-          else
-            echo "$CHANGES" >> release_notes.md
-          fi
-          
-          echo "### Commit SHA: ${{ github.sha }}" >> release_notes.md
-          
-          cat release_notes.md
+          set -o pipefail
 
-          gh release delete beta --cleanup-tag -y || true
-          
-          gh release create beta "packages/NIKASIGN.ipa" \
-            --title "Latest Beta Build" \
-            --notes "$(cat release_notes.md)" \
-            --prerelease \
-            --target ${{ github.sha }}
+          {
+            echo "===== GENERATING RELEASE NOTES ====="
+
+            LATEST_OFFICIAL_TAG=$(git describe --tags --match "v*" --abbrev=0 2>/dev/null || echo "")
+            COMMIT_MSG=$(git log -1 --pretty=%B)
+
+            {
+              echo "## Commit: $COMMIT_MSG"
+              echo
+              echo "Commit SHA: $GITHUB_SHA"
+              echo
+              echo "### Changes compared to ${LATEST_OFFICIAL_TAG:-previous commits}"
+
+              if [ -n "$LATEST_OFFICIAL_TAG" ]; then
+                CHANGES=$(git log --pretty=format:"* %s (%h)" "${LATEST_OFFICIAL_TAG}..HEAD")
+              else
+                CHANGES=$(git log -n 30 --pretty=format:"* %s (%h)")
+              fi
+
+              if [ -z "$CHANGES" ]; then
+                echo "* No new changes"
+              else
+                echo "$CHANGES"
+              fi
+            } > release_notes.md
+
+            cat release_notes.md
+
+            echo
+            echo "===== DELETING OLD BETA ====="
+
+            gh release delete beta --cleanup-tag -y || true
+
+            echo
+            echo "===== CREATING NEW BETA ====="
+
+            gh release create beta \
+              packages/NIKASIGN.ipa \
+              --title "NIKA SIGN - Latest Beta Build" \
+              --notes-file release_notes.md \
+              --prerelease \
+              --target "$GITHUB_SHA"
+
+            echo "Beta release created successfully."
+
+          } 2>&1 | tee ci-logs/30-release.log
+
+      # -------------------------------
+      # DISCORD NOTIFICATION
+      # -------------------------------
 
       - name: Notify Discord
+        id: discord
+        if: steps.release.outcome == 'success'
+        continue-on-error: true
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        shell: bash
         run: |
-          if [ -z "$DISCORD_WEBHOOK" ]; then
-            echo "DISCORD_WEBHOOK secret is not set, skipping the Discord notification."
-            exit 0
+          set -o pipefail
+
+          {
+            if [ -z "$DISCORD_WEBHOOK" ]; then
+              echo "DISCORD_WEBHOOK secret is not set. Skipping notification."
+              exit 0
+            fi
+
+            COMMIT_MSG=$(git log -1 --pretty=%B)
+
+            REPO="$GITHUB_REPOSITORY"
+            TAG="beta"
+            FILENAME="NIKASIGN.ipa"
+
+            DOWNLOAD_URL="https://github.com/$REPO/releases/download/$TAG/$FILENAME"
+            RELEASE_URL="https://github.com/$REPO/releases/tag/$TAG"
+
+            jq -n \
+              --arg commit_msg "$COMMIT_MSG" \
+              --arg download_url "$DOWNLOAD_URL" \
+              --arg release_url "$RELEASE_URL" \
+              '{
+                content: "**New NIKA SIGN Beta Released!**\n\nChanges: `\($commit_msg)`\n\n[**Download IPA**](\($download_url))\n[View Release](\($release_url))"
+              }' > discord_payload.json
+
+            curl --fail-with-body -sS \
+              -H "Content-Type: application/json" \
+              -d @discord_payload.json \
+              "$DISCORD_WEBHOOK"
+
+            echo
+            echo "Discord notification sent."
+
+          } 2>&1 | tee ci-logs/40-discord.log
+
+      # -------------------------------
+      # ERROR COLLECTION
+      # -------------------------------
+
+      - name: Collect All Errors and Generate Report
+        id: report
+        if: always()
+        shell: bash
+        env:
+          ENV_STATUS: ${{ steps.env.outcome }}
+          INSPECT_STATUS: ${{ steps.inspect.outcome }}
+          BUILD_STATUS: ${{ steps.build.outcome }}
+          RELEASE_STATUS: ${{ steps.release.outcome }}
+          DISCORD_STATUS: ${{ steps.discord.outcome }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          logs = Path("ci-logs")
+          report = Path("ci-report")
+          report.mkdir(exist_ok=True)
+
+          statuses = {
+              "Environment": os.getenv("ENV_STATUS", "unknown"),
+              "Project inspection": os.getenv("INSPECT_STATUS", "unknown"),
+              "Build": os.getenv("BUILD_STATUS", "unknown"),
+              "Beta release": os.getenv("RELEASE_STATUS", "skipped"),
+              "Discord": os.getenv("DISCORD_STATUS", "skipped"),
+          }
+
+          patterns = re.compile(
+              r'error:|fatal error:|warning:|'
+              r'undefined symbol|symbol not found|'
+              r'linker command failed|'
+              r'no such file or directory|'
+              r'command not found|'
+              r'BUILD FAILED|BUILD FAILURE|'
+              r'failed with a nonzero exit code|'
+              r'make(\[\d+\])?: \*\*\*|'
+              r'CodeSign error|'
+              r'Provisioning profile|'
+              r'Error Domain=|'
+              r'^\*\*\*',
+              re.IGNORECASE
+          )
+
+          errors = []
+
+          for log in sorted(logs.glob("*.log")):
+              lines = log.read_text(errors="replace").splitlines()
+
+              for i, line in enumerate(lines):
+                  if patterns.search(line):
+                      start = max(0, i - 2)
+                      end = min(len(lines), i + 3)
+
+                      errors.append(
+                          f"\n[{log.name}: line {i + 1}]\n"
+                          + "\n".join(lines[start:end])
+                      )
+
+          errors_path = report / "ERRORS.log"
+
+          with errors_path.open("w") as f:
+              f.write("NIKA SIGN - ERROR COLLECTION\n")
+              f.write("=" * 65 + "\n\n")
+
+              f.write("STEP STATUS:\n")
+              for name, status in statuses.items():
+                  f.write(f"{name}: {status}\n")
+
+              f.write("\n" + "=" * 65 + "\n")
+              f.write(f"Detected error/warning matches: {len(errors)}\n")
+
+              if errors:
+                  f.write("\n".join(errors))
+              else:
+                  f.write("\nNo matching error patterns were detected.\n")
+                  f.write("Check raw logs for the complete execution output.\n")
+
+          build_report = report / "BUILD-REPORT.txt"
+
+          with build_report.open("w") as f:
+              f.write("NIKA SIGN - CI BUILD REPORT\n")
+              f.write("=" * 65 + "\n\n")
+
+              f.write("COMMIT: " + os.getenv("GITHUB_SHA", "unknown") + "\n\n")
+
+              f.write("STEP RESULTS:\n")
+              for name, status in statuses.items():
+                  f.write(f"- {name}: {status}\n")
+
+              f.write(f"\nTOTAL MATCHES: {len(errors)}\n")
+
+              f.write("\nERROR DETAILS:\n")
+              if errors:
+                  f.write("\n".join(errors))
+              else:
+                  f.write("No matching errors detected.\n")
+
+              f.write("\n\nRAW LOG TAILS:\n")
+
+              for log in sorted(logs.glob("*.log")):
+                  lines = log.read_text(errors="replace").splitlines()
+                  f.write(f"\n===== {log.name} =====\n")
+                  f.write("\n".join(lines[-100:]))
+                  f.write("\n")
+
+          print(errors_path.read_text())
+          print("\n===== BUILD REPORT GENERATED =====")
+          print(build_report)
+
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          with summary.open("a") as f:
+              f.write("## NIKA SIGN - Build Report\n\n")
+
+              for name, status in statuses.items():
+                  f.write(f"- **{name}:** `{status}`\n")
+
+              f.write(f"\n- Detected error/warning matches: **{len(errors)}**\n")
+              f.write("\nSee the `NIKA-SIGN-ERRORS` artifact for full details.\n")
+          PY
+
+      # -------------------------------
+      # UPLOAD REPORTS
+      # -------------------------------
+
+      - name: Upload Errors and Build Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NIKA-SIGN-ERRORS
+          path: ci-report/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload Complete Raw Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NIKA-SIGN-RAW-LOGS
+          path: ci-logs/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload Successful IPA
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NIKA-SIGN-IPA
+          path: packages/NIKASIGN.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      # -------------------------------
+      # FINAL STATUS
+      # -------------------------------
+
+      - name: Final Build Status
+        if: always()
+        shell: bash
+        env:
+          BUILD_STATUS: ${{ steps.build.outcome }}
+          RELEASE_STATUS: ${{ steps.release.outcome }}
+        run: |
+          if [ "$BUILD_STATUS" != "success" ]; then
+            echo "::error::NIKA SIGN build failed. Download NIKA-SIGN-ERRORS and NIKA-SIGN-RAW-LOGS."
+            exit 1
           fi
 
-          COMMIT_MSG=$(git log -1 --pretty=%B)
-          
-          REPO="${{ github.repository }}"
-          TAG="beta"
-          FILENAME="NIKASIGN.ipa"
-          
-          DOWNLOAD_URL="https://github.com/$REPO/releases/download/$TAG/$FILENAME"
-          RELEASE_URL="https://github.com/$REPO/releases/tag/$TAG"
-          
-          echo "Sending link to Discord..."
-          
-          jq -n \
-            --arg commit_msg "$COMMIT_MSG" \
-            --arg download_url "$DOWNLOAD_URL" \
-            --arg release_url "$RELEASE_URL" \
-            '{content: "**New Beta Released!**\n\nChanges: `\($commit_msg)`\n\n[**Download IPA**](\($download_url))\n[View Release](\($release_url))"}' > discord_payload.json
+          if [ "$RELEASE_STATUS" != "success" ]; then
+            echo "::error::Build succeeded but Beta release failed. Check 30-release.log."
+            exit 1
+          fi
 
-          curl -v \
-            -H "Content-Type: application/json" \
-            -d @discord_payload.json \
-            "$DISCORD_WEBHOOK"
+          echo "NIKA SIGN Beta build and release completed successfully."
