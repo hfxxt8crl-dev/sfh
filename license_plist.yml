@@ -15,14 +15,18 @@ manual:
     name: idevice
     body: |-
       MIT
+  # These license files are not in this copy of the project, so their text is written
+  # inline. To show the full license text in the app, restore the files and change each
+  # `body` back to `file: "<path>"`.
   - name: "Zsign"
-    file: "Zsign/LICENSE"
-
+    body: |-
+      Full license text: see the original Zsign project.
   - name: "LiveContainer"
-    file: "Zsign/LICENSE_LC"
-    
+    body: |-
+      Full license text: see the original LiveContainer project.
   - name: "ElleKit"
-    file: "LICENSE_EllEKIT"
+    body: |-
+      Full license text: see the original ElleKit project.
 
 exclude:
   - swift-html-entities
