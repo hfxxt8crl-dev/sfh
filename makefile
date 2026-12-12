@@ -23,6 +23,12 @@ deps:
 	cat deps/server.key1 deps/server.key2 > deps/server.pem 2>/dev/null || true
 	rm -f deps/server.key1 deps/server.key2
 	echo "*.backloop.dev" > deps/commonName.txt
+	@for f in deps/server.crt deps/server.pem; do \
+	    if ! grep -q -- "-----BEGIN" "$$f" 2>/dev/null; then \
+	        echo "warning: $$f is not a valid PEM file (download failed), it will not be bundled"; \
+	        rm -f "$$f"; \
+	    fi; \
+	done
 
 $(SCHEMES): deps
 	xcodebuild \

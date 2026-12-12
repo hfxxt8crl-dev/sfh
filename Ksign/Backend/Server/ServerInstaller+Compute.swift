@@ -110,7 +110,7 @@ extension ServerInstaller {
 				],
 				[
 					"kind": "display-image",
-					"url": "https://raw.githubusercontent.com/Nyasami/NIKA SIGN/refs/heads/main/NIKA SIGN/Resources/Assets.xcassets/AppIcons/AppIcon.appiconset/NIKA SIGN-default.png",
+					"url": "https://raw.githubusercontent.com/Nyasami/Ksign/refs/heads/main/Ksign/Resources/Assets.xcassets/AppIcons/AppIcon.appiconset/Ksign-default.png",
 				],
 			],
 			"metadata": [

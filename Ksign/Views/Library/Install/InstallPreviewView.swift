@@ -107,6 +107,14 @@ struct InstallPreviewView: View {
             return
         }
 
+        guard isSharing || _installationMethod != 0 || ServerInstaller.hasValidCertificates() else {
+            UIAlertController.showAlertWithOk(
+                title: .localized("Install"),
+                message: .localized("The built-in server has no valid SSL certificate, so it cannot install this app. Use the idevice installation type, or share the signed app and install it with another tool.")
+            )
+            return
+        }
+
 		Task.detached {
 			do {
 				let handler = await ArchiveHandler(app: app, viewModel: viewModel)

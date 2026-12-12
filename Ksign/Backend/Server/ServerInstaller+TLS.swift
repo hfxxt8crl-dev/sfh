@@ -63,14 +63,21 @@ extension ServerInstaller {
 			return nil
 		}
 		
-		return try TLSConfiguration.makeServerConfiguration(
-			certificateChain: NIOSSLCertificate.fromPEMFile(crt.path).map {
-				NIOSSLCertificateSource.certificate($0)
-			},
-			privateKey: .privateKey(
-				try NIOSSLPrivateKey(file: pem.path, format: .pem)
+		do {
+			return try TLSConfiguration.makeServerConfiguration(
+				certificateChain: NIOSSLCertificate.fromPEMFile(crt.path).map {
+					NIOSSLCertificateSource.certificate($0)
+				},
+				privateKey: .privateKey(
+					try NIOSSLPrivateKey(file: pem.path, format: .pem)
+				)
 			)
-		)
+		} catch {
+			// A broken certificate must not crash the install screen: start without TLS instead.
+			// The install screen tells the user that a valid certificate is required.
+			print("Invalid server SSL certificate, starting without TLS: \(error)")
+			return nil
+		}
 	}
 	
 	static func readCommonName() -> String? {
@@ -136,4 +143,19 @@ extension ServerInstaller {
 		
 		return address
 	}
+}
+
+extension ServerInstaller {
+    /// True only when the certificate and key used by the built-in server are real PEM files.
+    static func hasValidCertificates() -> Bool {
+        guard
+            let crtUrl = getUrl("server", ext: "crt"),
+            let pemUrl = getUrl("server", ext: "pem"),
+            let crt = try? String(contentsOf: crtUrl, encoding: .utf8),
+            let pem = try? String(contentsOf: pemUrl, encoding: .utf8)
+        else {
+            return false
+        }
+        return crt.contains("-----BEGIN CERTIFICATE-----") && pem.contains("PRIVATE KEY-----")
+    }
 }

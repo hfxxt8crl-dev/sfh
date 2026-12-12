@@ -3,7 +3,7 @@ options:
     - LICENSE
   packagePaths:
     - Package.swift
-  prefix: nya.asami.ksign
+  prefix: com.NGE1.nikaipa
   xcworkspacePath: "*.xcworkspace"
   addVersionNumbers: false
   singlePage: false

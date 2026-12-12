@@ -168,6 +168,15 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                 continue
             }
             
+            // Keep a working certificate (for example one downloaded in Settings) untouched.
+            if fileName.hasSuffix(".crt") || fileName.hasSuffix(".pem") {
+                let content = (try? String(contentsOf: bundleURL, encoding: .utf8)) ?? ""
+                guard content.contains("-----BEGIN") else {
+                    print("Skipping \(fileName): the bundled file is not a valid certificate")
+                    continue
+                }
+            }
+            
             let destinationURL = serverDirectory.appendingPathComponent(fileName)
             
             try? fileManager.removeItem(at: destinationURL)
