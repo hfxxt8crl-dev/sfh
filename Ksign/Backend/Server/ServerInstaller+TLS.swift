@@ -163,3 +163,32 @@ extension ServerInstaller {
         return crt.contains("-----BEGIN CERTIFICATE-----") && pem.contains("PRIVATE KEY-----")
     }
 }
+
+extension ServerInstaller {
+    /// Explains why the built-in installer cannot run: its SSL pack is missing or invalid.
+    static var missingCertificateError: NSError {
+        NSError(domain: "NIKASIGN.Install", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: "The built-in installer needs a valid SSL pack, which is not available. Use Share to install the signed app with SideStore or AltStore."
+        ])
+    }
+
+    /// Explains why the install link cannot work: the local server does not answer over HTTPS.
+    static var unreachableError: NSError {
+        NSError(domain: "NIKASIGN.Install", code: 2, userInfo: [
+            NSLocalizedDescriptionKey: "The local install server cannot be reached over HTTPS. Use Share to install the signed app with SideStore or AltStore."
+        ])
+    }
+
+    /// True only when the install server answers over HTTPS, so the install link can succeed.
+    static func isReachable(_ url: URL) async -> Bool {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 5
+        do {
+            _ = try await URLSession.shared.data(for: request)
+            return true
+        } catch {
+            print("Install server is not reachable: \(error)")
+            return false
+        }
+    }
+}

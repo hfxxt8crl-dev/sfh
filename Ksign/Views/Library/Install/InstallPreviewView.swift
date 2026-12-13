@@ -40,7 +40,7 @@ struct InstallPreviewView: View {
 	// MARK: Body
 	var body: some View {
 		ZStack {
-			InstallProgressView(app: app, viewModel: viewModel)
+			InstallProgressView(app: app, viewModel: viewModel, onShare: { _shareIPA() })
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
 		.sheet(isPresented: $_isWebviewPresenting) {
@@ -97,6 +97,27 @@ struct InstallPreviewView: View {
 			.animation(.smooth, value: viewModel.statusImage)
 	}
 	
+	/// Archives the signed app and opens the share sheet, so SideStore or AltStore can install it.
+	private func _shareIPA() {
+		Task.detached {
+			do {
+				let handler = await ArchiveHandler(app: app, viewModel: viewModel)
+				try await handler.move()
+
+				let packageUrl = try await handler.archive()
+				if let package = try await handler.moveToArchive(packageUrl, shouldOpen: false) {
+					await MainActor.run {
+						UIActivityViewController.show(activityItems: [package])
+					}
+				}
+			} catch {
+				await MainActor.run {
+					viewModel.status = .broken(error)
+				}
+			}
+		}
+	}
+
 	private func _install() {
         guard isSharing || app.identifier != Bundle.main.bundleIdentifier! || _installationMethod == 1 else {
             UIAlertController.showAlertWithOk(
@@ -106,11 +127,8 @@ struct InstallPreviewView: View {
             return
         }
 
-        guard isSharing || _installationMethod != 0 || ServerInstaller.hasValidCertificates() else {
-            UIAlertController.showAlertWithOk(
-                title: .localized("Install"),
-                message: .localized("The built-in server has no valid SSL certificate, so it cannot install this app. Use the idevice installation type, or share the signed app and install it with another tool.")
-            )
+        if !isSharing && _installationMethod == 0 && !ServerInstaller.hasValidCertificates() {
+            viewModel.status = .broken(ServerInstaller.missingCertificateError)
             return
         }
 
@@ -123,6 +141,11 @@ struct InstallPreviewView: View {
 				
 				if await !isSharing {
                     if await _installationMethod == 0 {
+                        let pageURL = await MainActor.run { installer.pageEndpoint }
+                        guard await ServerInstaller.isReachable(pageURL) else {
+                        	await MainActor.run { viewModel.status = .broken(ServerInstaller.unreachableError) }
+                        	return
+                        }
                         await MainActor.run {
                             installer.packageUrl = packageUrl
                             viewModel.status = .ready

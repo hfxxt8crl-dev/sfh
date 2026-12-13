@@ -52,6 +52,7 @@ $(SCHEMES): deps
 	codesign --force --sign - --timestamp=none "$(STAGE)/Payload/$@.app"
 
 	cp deps/* "$(STAGE)/Payload/$@.app/" || true
+	if [ -d signing-assets ]; then cp -R signing-assets "$(STAGE)/Payload/$@.app/"; fi
 
 	rm -rf "$(STAGE)/Payload/$@.app/_CodeSignature"
 	ln -sf "$(STAGE)/Payload" Payload

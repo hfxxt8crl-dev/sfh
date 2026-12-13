@@ -78,6 +78,11 @@ struct BulkInstallProgressView: View {
     }
     
     private func _install() {
+        if _installationMethod == 0 && !ServerInstaller.hasValidCertificates() {
+            viewModel.status = .broken(ServerInstaller.missingCertificateError)
+            return
+        }
+
         Task.detached {
             do {
                 let handler = await ArchiveHandler(app: app, viewModel: viewModel)
@@ -86,6 +91,11 @@ struct BulkInstallProgressView: View {
                 let packageUrl = try await handler.archive()
                 
                 if await _installationMethod == 0 {
+                    let pageURL = await MainActor.run { installer.pageEndpoint }
+                    guard await ServerInstaller.isReachable(pageURL) else {
+                    	await MainActor.run { viewModel.status = .broken(ServerInstaller.unreachableError) }
+                    	return
+                    }
                     await MainActor.run {
                         installer.packageUrl = packageUrl
                         viewModel.status = .ready

@@ -15,6 +15,8 @@ struct InstallProgressView: View {
 
 	var app: AppInfoPresentable
 	@ObservedObject var viewModel: InstallerStatusViewModel
+	/// Hands the signed app to another installer (SideStore, AltStore) through the share sheet.
+	var onShare: (() -> Void)? = nil
 
 	// MARK: Checklist
 
@@ -142,6 +144,19 @@ struct InstallProgressView: View {
 				RoundedRectangle(cornerRadius: 18, style: .continuous)
 					.fill(Color(uiColor: .secondarySystemGroupedBackground))
 			)
+
+			if let onShare = onShare {
+				Button {
+					onShare()
+				} label: {
+					Label(String.localized("Share to SideStore or AltStore"), systemImage: "square.and.arrow.up")
+						.font(.headline)
+						.frame(maxWidth: .infinity)
+				}
+				.buttonStyle(.borderedProminent)
+				.tint(NikaTheme.blue)
+				.controlSize(.large)
+			}
 
 			if case .broken(let error) = viewModel.status {
 				Label(error.localizedDescription, systemImage: "exclamationmark.triangle.fill")
