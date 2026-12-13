@@ -60,6 +60,13 @@ struct SourcesView: View {
 					}
 				}
 			}
+			.safeAreaInset(edge: .top, spacing: 0) {
+				NikaHeader(
+					title: .localized("Sources"),
+					subtitle: .localized("Your repositories and the apps they offer."),
+					symbol: "globe"
+				)
+			}
 			.searchable(text: $_searchText, placement: .platform())
             .overlay {
                 if _filteredSources.isEmpty {

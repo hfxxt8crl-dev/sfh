@@ -40,7 +40,7 @@ struct InstallPreviewView: View {
 	// MARK: Body
 	var body: some View {
 		ZStack {
-			InstallProgressView(app: app, viewModel: viewModel, onShare: { _shareIPA() })
+			InstallProgressView(app: app, viewModel: viewModel, onShare: { _shareIPA() }, onRetry: { viewModel.status = .none; _install() })
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
 		.sheet(isPresented: $_isWebviewPresenting) {
@@ -141,6 +141,7 @@ struct InstallPreviewView: View {
 				
 				if await !isSharing {
                     if await _installationMethod == 0 {
+                        await MainActor.run { viewModel.status = .sendingManifest }
                         let pageURL = await MainActor.run { installer.pageEndpoint }
                         guard await ServerInstaller.isReachable(pageURL) else {
                         	await MainActor.run { viewModel.status = .broken(ServerInstaller.unreachableError) }
@@ -163,6 +164,10 @@ struct InstallPreviewView: View {
                         }
                     }
                     else if await _installationMethod == 1 {
+                        await MainActor.run { viewModel.status = .sendingPayload }
+                        guard FileManager.default.fileExists(atPath: HeartbeatManager.pairingFile()) else {
+                        	throw InstallFailure.pairingMissing
+                        }
                         let handler = await InstallationProxy(viewModel: viewModel)
                         try await handler.install(at: packageUrl, suspend: app.identifier == Bundle.main.bundleIdentifier!)
                     }
@@ -185,14 +190,7 @@ struct InstallPreviewView: View {
 			} catch {
                 await progressTask?.cancel()
 				await MainActor.run {
-					UIAlertController.showAlertWithOk(
-						title: .localized("Install"),
-						message: error.localizedDescription,
-						action: {
-							HeartbeatManager.shared.start(true)
-							dismiss()
-						}
-					)
+					viewModel.status = .broken(InstallFailure.from(error))
 				}
 			}
 		}

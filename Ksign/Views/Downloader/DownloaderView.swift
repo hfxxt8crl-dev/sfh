@@ -80,6 +80,13 @@ struct DownloaderView: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+            	NikaHeader(
+            		title: .localized("Downloads"),
+            		subtitle: .localized("Active and finished downloads."),
+            		symbol: "arrow.down.circle.fill"
+            	)
+            }
             .searchable(text: $_searchText, placement: .platform())
             .toolbar {
                 NBToolbarButton(
